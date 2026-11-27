@@ -55,7 +55,7 @@ describe Async::Runner::Commands::Run do
   end
 
   with "given script file" do
-    let(:input) { %w[--threaded --file script.rb] }
+    let(:input) { %W[--threaded --file #{File.expand_path('.broken.rb', __dir__ + '/..')}] }
 
     it 'runs a script' do
       expect { command.call }.to raise_exception(Async::Container::SetupError)

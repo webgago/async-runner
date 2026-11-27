@@ -36,7 +36,7 @@ describe Async::Runner::Commands::Top do
     let(:command) { subject.new ["-h"] }
 
     it 'prints usage' do
-      expect_stderr do
+      expect_stdout do
         command.call
       end.to be =~ usage_regexp
     end
@@ -46,7 +46,7 @@ describe Async::Runner::Commands::Top do
     let(:command) { subject.new ["--help"] }
 
     it 'prints usage' do
-      expect_stderr do
+      expect_stdout do
         command.call
       end.to be =~ usage_regexp
     end
@@ -56,7 +56,9 @@ describe Async::Runner::Commands::Top do
     let(:command) { subject.new ["run"] }
 
     it 'prints usage' do
-      expect { command.call }.to raise_exception Samovar::MissingValueError
+      expect_stdout do
+        command.call
+      end.to be =~ %r(^run \[--verbose)
     end
   end
 
@@ -65,7 +67,19 @@ describe Async::Runner::Commands::Top do
     stderr = StringIO.new
     $stderr = stderr
     yield
-    $stderr = original_stderr
     expect(stderr.string)
+  ensure
+    $stderr = original_stderr
+  end
+
+  # Samovar prints usage to $stdout.
+  def expect_stdout
+    original_stdout = $stdout
+    stdout = StringIO.new
+    $stdout = stdout
+    yield
+    expect(stdout.string)
+  ensure
+    $stdout = original_stdout
   end
 end

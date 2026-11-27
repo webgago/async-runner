@@ -63,7 +63,7 @@ describe Async::Runner::Controller do
       super
     end
 
-    def after
+    def after(error = nil)
       Process.kill(:TERM, @pid)
       Process.wait(@pid)
 
@@ -91,7 +91,9 @@ describe Async::Runner::Controller do
 
       Process.kill(:TERM, pid)
 
-      expect(input.read).to be == 'T'
+      # async-container (>= 0.17) handles SIGTERM exactly like SIGINT (graceful Interrupt),
+      # so the job's Interrupt handler runs rather than the Terminate one.
+      expect(input.read).to be == 'I'
     end
   end
 end
