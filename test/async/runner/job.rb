@@ -235,4 +235,145 @@ describe Async::Runner::Job do
 			expect($job_test_ids).to be == [[0, [:setup]], [1, [:setup]]]
 		end
 	end
+
+	with "concurrency limit" do
+		it "never runs more than :jobs tasks at once" do
+			job = build(<<~RUBY, count: 1, jobs: 2)
+				run do
+					6.times do
+						async do
+							$job_test_active += 1
+							$job_test_max = [$job_test_max, $job_test_active].max
+							sleep 0.01
+							$job_test_active -= 1
+							$job_test_finished += 1
+						end
+					end
+				end
+			RUBY
+			$job_test_active = 0
+			$job_test_max = 0
+			$job_test_finished = 0
+			Timeout.timeout(10) {Sync {job.execute}}
+			expect($job_test_finished).to be == 6
+			expect($job_test_max).to be == 2
+		end
+
+		it "runs tasks one at a time with jobs: 1" do
+			job = build(<<~RUBY, count: 1, jobs: 1)
+				run do
+					4.times do
+						async do
+							$job_test_active += 1
+							$job_test_max = [$job_test_max, $job_test_active].max
+							sleep 0.001
+							$job_test_active -= 1
+						end
+					end
+				end
+			RUBY
+			$job_test_active = 0
+			$job_test_max = 0
+			Timeout.timeout(10) {Sync {job.execute}}
+			expect($job_test_max).to be == 1
+		end
+	end
+
+	with "multiple run blocks" do
+		it "executes them in order, waiting for each block's async tasks first" do
+			job = build(<<~RUBY, count: 1)
+				run do
+					$job_test_events << :block1
+					3.times {|i| async { sleep 0.01 * (3 - i); $job_test_events << :"task\#{i}" }}
+				end
+				run do
+					$job_test_events << :block2
+					async { sleep 0.01; $job_test_events << :task_b2 }
+				end
+				run { $job_test_events << :block3 }
+			RUBY
+			$job_test_events = []
+			Timeout.timeout(10) {Sync {job.execute}}
+			events = $job_test_events
+			expect(events.first).to be == :block1
+			expect(events[1..3].sort).to be == [:task0, :task1, :task2]
+			expect(events[4..]).to be == [:block2, :task_b2, :block3]
+		end
+	end
+
+	with "#setup and #teardown" do
+		it "run once on the parent job and receive the job" do
+			parent = build(<<~RUBY, count: 2)
+				setup {|j| $job_test_calls << [:setup, j, self]}
+				teardown {|j| $job_test_calls << [:teardown, j, self]}
+				run { $job_test_calls << [:run, job_id] }
+			RUBY
+			$job_test_calls = []
+			parent.setup
+			instances = [parent.for_instance(0), parent.for_instance(1)]
+			Sync {instances.each(&:execute)}
+			parent.teardown
+			expect($job_test_calls.map(&:first)).to be == [:setup, :run, :run, :teardown]
+			setup_call, teardown_call = $job_test_calls.values_at(0, 3)
+			expect(setup_call[1]).to be_equal(parent)
+			expect(teardown_call[1]).to be_equal(parent)
+			expect($job_test_calls.values_at(1, 2).map(&:last)).to be == [0, 1]
+		end
+
+		it "do nothing when not defined" do
+			job = build("", count: 1)
+			job.setup
+			job.teardown
+		end
+	end
+
+	with "rescue_from ordering" do
+		it "runs handlers in declaration order, superclass handler included, for run blocks" do
+			job = build(<<~RUBY, count: 1)
+				rescue_from(StandardError) {|e| $job_test_seen << :standard}
+				rescue_from(JobTestError) {|e| $job_test_seen << :parent}
+				rescue_from(JobTestSubError) {|e| $job_test_seen << :sub}
+				rescue_from(ArgumentError) {|e| $job_test_seen << :unrelated}
+				run { raise JobTestSubError }
+			RUBY
+			$job_test_seen = []
+			Sync {job.execute}
+			expect($job_test_seen).to be == [:standard, :parent, :sub]
+		end
+
+		it "runs handlers in declaration order for async tasks" do
+			job = build(<<~RUBY, count: 1)
+				rescue_from(JobTestSubError) {|e| $job_test_seen << :sub}
+				rescue_from(JobTestError) {|e| $job_test_seen << :parent}
+				run { async { raise JobTestSubError } }
+			RUBY
+			$job_test_seen = []
+			Sync {job.execute}
+			expect($job_test_seen).to be == [:sub, :parent]
+		end
+
+		it "propagates an exception raised by a handler" do
+			job = build(<<~RUBY, count: 1)
+				rescue_from(JobTestError) {|e| raise ArgumentError, "from handler"}
+				run { raise JobTestError }
+			RUBY
+			expect {Sync {job.execute}}.to raise_exception(ArgumentError, message: be =~ /from handler/)
+		end
+	end
+
+	with "#instances_count" do
+		it "returns the :count option" do
+			expect(build("", count: 3).instances_count).to be == 3
+		end
+
+		it "is nil when no count was given" do
+			expect(build("").instances_count).to be_nil
+		end
+
+		it "is visible to the script" do
+			job = build("setup { $job_test_count = instances_count }", count: 5)
+			job.setup
+			expect($job_test_count).to be == 5
+		end
+	end
 end
