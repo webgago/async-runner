@@ -1,6 +1,7 @@
 # Fixture: reduced, deterministic copy of examples/batches.rb used by the end-to-end tests.
-# Every instance processes two items, then fails deterministically (handled by rescue_from),
-# and finally runs a short clean-up block.
+# Every instance schedules two item tasks and raises a deterministic failure (handled by rescue_from)
+# right away (each_task does not wait for its tasks); the barrier then waits for the tasks before the
+# short clean-up block runs.
 class BatchError < StandardError
 end
 
