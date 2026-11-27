@@ -1,18 +1,23 @@
 # Async::Runner
 
-Provides containers which implement parallelism for clients and servers.
+Runs a Ruby script in parallel: in several forked processes, threads, or both, with a small DSL for setup,
+per-instance work, bounded async tasks, error handling and teardown.
 
-[![Development Status](https://github.com/webgago/async-runner/workflows/Development/badge.svg)](https://github.com/webgago/async-runner/actions?workflow=Development)
+[![Test](https://github.com/webgago/async-runner/actions/workflows/test.yaml/badge.svg)](https://github.com/webgago/async-runner/actions/workflows/test.yaml)
 
 ## Features
 
-This gem is based on [Async::Container](https://github.com/socketry/async-container) and inherits all its features.
+This gem is based on [Async::Container](https://github.com/socketry/async-container) and inherits its features.
 
-- Supports multi-process, multi-thread and hybrid containers.
-- Automatic scalability based on physical hardware.
-- Direct integration with systemd using $NOTIFY_SOCKET.
-- Internal process readiness protocol for handling state changes.
-- Automatic restart of failed processes.
+- Multi-process (`--forked`, the default), multi-thread (`--threaded`) and hybrid (`--hybrid`) containers.
+- Number of instances defaults to the number of processors.
+- Direct integration with systemd using `$NOTIFY_SOCKET`.
+- Optional restart of failed instances (`--restart`).
+- Bounded concurrency of async tasks per instance (`-j/--jobs`).
+
+## Requirements
+
+Ruby >= 3.3 (`async ~> 2.46`, `async-container ~> 0.38`).
 
 ## Installation
 
@@ -32,29 +37,33 @@ Or install it yourself as:
 
 ## Usage
 
-```bash
-bundle exec async-runner --help
-#    async-runner [-h/--help] [-v/--version] <command>
-#            Scalable multi-thread multi-process container
-#    
-#            [-h/--help]     Print out help information.                
-#            [-v/--version]  Print out the application version.         
-#            <command>       Only ["run", Async::Runner::Commands::Run].
-#    
-#            run [--verbose | --quiet] [-h/--help] [-v/--version] [--restart] [--forked | --threaded | --hybrid] [-n/--count <count>] [--forks <count>] [--threads <count>] [-j/--jobs <count>] [-f/--file <file>]
-#                    [--verbose | --quiet]               Verbosity of output for debugging.     
-#                    [-h/--help]                         Print out help information.            
-#                    [-v/--version]                      Print out the application version.     
-#                    [--restart]                         Restart containers if they fail        
-#                    [--forked | --threaded | --hybrid]  Select a specific parallelism model.     (default: forked)
-#                    [-n/--count <count>]                Number of instances to start.            (default: 10)    
-#                    [--forks <count>]                   Number of forks (hybrid only).         
-#                    [--threads <count>]                 Number of threads (hybrid only).       
-#                    [-j/--jobs <count>]                 Maximum number of async, parallel jobs.  (default: 1000)  
-#                    [-f/--file <file>]                  File to run in containers              
+```
+$ async-runner --help
+async-runner [-h/--help] [-v/--version] <command>
+	Scalable multi-thread multi-process container
+
+	[-h/--help]     Print out help information.                
+	[-v/--version]  Print out the application version.         
+	<command>       Only ["run", Async::Runner::Commands::Run].
+
+	run [--verbose | --quiet] [-h/--help] [-v/--version] [--restart] [--forked | --threaded | --hybrid] [-n/--count <count>] [--forks <count>] [--threads <count>] [-j/--jobs <count>] [-f/--file <file>]
+		[--verbose | --quiet]               Verbosity of output for debugging.     
+		[-h/--help]                         Print out help information.            
+		[-v/--version]                      Print out the application version.     
+		[--restart]                         Restart containers if they fail        
+		[--forked | --threaded | --hybrid]  Select a specific parallelism model.     (default: forked)
+		[-n/--count <count>]                Number of instances to start.            (default: 12)    
+		[--forks <count>]                   Number of forks (hybrid only).         
+		[--threads <count>]                 Number of threads (hybrid only).       
+		[-j/--jobs <count>]                 Maximum number of async, parallel jobs.  (default: 1000)  
+		[-f/--file <file>]                  File to run in containers              
 ```
 
-Let's suppose you have the following script:
+The default for `--count` is the number of processors of the machine (12 in the output above).
+
+**Security:** `-f/--file` evaluates the file as Ruby code in the runner process. Only run scripts you trust.
+
+Let's suppose you have the following script, `script.rb`:
 
 ```ruby
 setup do
@@ -77,64 +86,122 @@ end
 Run this script with the following command:
 
 ```bash
-bundle exec async-runner --count 1 --jobs 2 -f script.rb
+bundle exec async-runner run --count 1 --jobs 2 -f script.rb
 ```
 
-This command makes sure there are only 2 async jobs at a time. In other words it runs 2 jobs, waits 2 seconds and runs 2 more jobs. 
-You can limit the number of jobs with `-j/--jobs` option.
+This command makes sure there are only 2 async tasks at a time. In other words it runs 2 tasks, waits 1 second and
+runs 2 more. You can limit the number of concurrent tasks with the `-j/--jobs` option. Note that "Done" is logged
+before the last tasks finish: the `run` block only waits for a free slot to schedule the last tasks, and the instance
+finishes once all of its tasks have finished. Output when run in a terminal (log lines are JSON when stdout is not a
+terminal):
 
 ```
- 0.04s     info: Setup phase. Executed once... [ec=0x2bc] [pid=38433] [2022-10-25 20:00:56 +0300]
- 0.05s     info: Run [ec=0x2d0] [pid=38482] [2022-10-25 20:00:56 +0300]
- 1.05s     info: Runner [oid=0x30c] [ec=0x320] [pid=38482] [2022-10-25 20:00:57 +0300]
+ 0.00s     info: Setup phase. Executed once... [ec=0x218] [pid=12050] [2026-11-27 13:33:24 -0500]
+ 0.00s     info: Run [ec=0x228] [pid=12165] [2026-11-27 13:33:24 -0500]
+ 1.00s     info: Runner [oid=0x230] [ec=0x238] [pid=12165] [2026-11-27 13:33:25 -0500]
                | Done 0
- 1.05s     info: Runner [oid=0x30c] [ec=0x348] [pid=38482] [2022-10-25 20:00:57 +0300]
+ 1.01s     info: Runner [oid=0x230] [ec=0x240] [pid=12165] [2026-11-27 13:33:25 -0500]
                | Done 1
- 2.05s     info: Runner [oid=0x30c] [ec=0x370] [pid=38482] [2022-10-25 20:00:58 +0300]
+ 2.01s     info: Runner [oid=0x230] [ec=0x248] [pid=12165] [2026-11-27 13:33:26 -0500]
                | Done 2
- 2.05s     info: Runner [oid=0x30c] [ec=0x398] [pid=38482] [2022-10-25 20:00:58 +0300]
-               | Done 3
- 3.05s     info: Runner [oid=0x30c] [ec=0x3c0] [pid=38482] [2022-10-25 20:00:59 +0300]
-               | Done 4
- 3.05s     info: Runner [oid=0x30c] [ec=0x3e8] [pid=38482] [2022-10-25 20:00:59 +0300]
-               | Done 5
- 4.06s     info: Runner [oid=0x30c] [ec=0x410] [pid=38482] [2022-10-25 20:01:00 +0300]
-               | Done 6
- 4.06s     info: Runner [oid=0x30c] [ec=0x438] [pid=38482] [2022-10-25 20:01:00 +0300]
-               | Done 7
- 4.06s     info: Done [ec=0x2d0] [pid=38482] [2022-10-25 20:01:00 +0300]
- 5.06s     info: Runner [oid=0x30c] [ec=0x460] [pid=38482] [2022-10-25 20:01:01 +0300]
+ ...
+ 4.02s     info: Done [ec=0x228] [pid=12165] [2026-11-27 13:33:28 -0500]
+ 5.02s     info: Runner [oid=0x230] [ec=0x278] [pid=12165] [2026-11-27 13:33:29 -0500]
                | Done 8
- 5.06s     info: Runner [oid=0x30c] [ec=0x474] [pid=38482] [2022-10-25 20:01:01 +0300]
+ 5.02s     info: Runner [oid=0x230] [ec=0x280] [pid=12165] [2026-11-27 13:33:29 -0500]
                | Done 9
- 5.07s     info: Async::Container::Forked [oid=0x2f8] [ec=0x30c] [pid=38433] [2022-10-25 20:01:01 +0300]
-               | #<Async::Container::Process examples/script.rb> exited with pid 38482 exit 0
+ 5.14s     info: Async::Container::Forked [oid=0x238] [ec=0x218] [pid=12050] [2026-11-27 13:33:29 -0500]
+               | Stopping container...
 ```
+
+(Container startup messages and the "Done 3" to "Done 7" lines are omitted from the listing above.)
 
 ### Script DSL
 
+The script is evaluated inside a job object, so these methods are available at the top level of the script:
+
 ```ruby
 setup do
-  # runs in the parent process/thread...
+  # Runs once in the parent process, before the instances start.
+  # Anything it prepares (local variables, constants) is visible to the other blocks.
+end
+
+rescue_from SomeError do |exception|
+  # Runs when `SomeError` (or a subclass, matched with is_a?) is raised.
 end
 
 run do |job|
-  # runs in a child process/thread...
+  # Runs in every instance (a child process or thread).
+  # `job` is the same object as `self`, so `job.async { }` and `async { }` are equivalent.
 
-  job.async do
-    # your async jobs goes here...
+  async do
+    # A concurrent task, limited by -j/--jobs.
   end
-  # other code
+
+  each_task items, progress: true do |item|
+    # One concurrent task per item; optionally shows a progress indicator.
+  end
 end
 
-run do 
-  # this block waits the first one to be finished...
+run do
+  # Starts only after the first `run` block and all tasks started in it have finished.
 end
 
 teardown do
-  # runs in the parent process/thread...
+  # Runs once in the parent process, after the instances have stopped.
 end
 ```
+
+Available inside the blocks:
+
+| Method | Meaning |
+| --- | --- |
+| `instances_count` | Value of `--count`. |
+| `job_id` | Index of this instance, `0` to `instances_count - 1` (in `run` and `rescue_from` blocks). |
+| `logger` | `Console.logger`. |
+| `async { }` | Run the block as a concurrent task (bounded by `--jobs`). |
+| `each_task(items, subject = ..., progress: false) { \|item\| }` | Run the block for each item as a concurrent task. |
+
+How it works:
+
+- `each_task` (like `async`) does **not** wait for its tasks to finish: it schedules them and moves on. The one
+  exception is the `--jobs` limit: once that many tasks are running, scheduling the next one blocks until a slot is
+  free. The tasks are awaited by a barrier after each `run` block returns, before the next `run` block starts, and once
+  more at the end. So code placed after `each_task` in the same `run` block runs while the last tasks are still going.
+- `rescue_from(klass)` handlers apply to exceptions raised in `run` blocks and in `async`/`each_task` tasks. A handler
+  matches when `exception.is_a?(klass)`; **all** matching handlers run, in the order they were registered. If no
+  handler matches, the exception is not swallowed: the instance fails (see exit codes below). A handled exception in a
+  task does not stop other tasks. Interrupt/SIGTERM during a run also go through matching handlers.
+- Every instance works on its own copy of the job, so `job_id` is distinct per instance and each instance has its own
+  concurrency limit (`--jobs` applies per instance).
+- `setup`/`teardown` blocks receive the job as an argument and run in the parent process (not in an instance), so
+  `job_id` is not set there.
+
+### Exit codes
+
+| Code | When |
+| --- | --- |
+| 0 | Clean run, exceptions handled by `rescue_from`, graceful stop by SIGINT or SIGTERM. |
+| 1 | An instance crashed with an unhandled exception and `--restart` was not given (the number of failed instances is logged). |
+
+With `--restart`, crashed instances are restarted and are not reported as a failed run.
+If `-f` is missing or the file is not readable, the usage is printed and the exit code is 0.
+
+### Signals
+
+- `SIGINT`, `SIGTERM`: graceful stop. Instances are stopped, then `teardown` runs in the parent.
+- `SIGHUP`: restarts the child instances. `teardown` is not run on a restart, but `setup` is run again.
+
+### Container models
+
+- `--forked` (default): `--count` processes.
+- `--threaded`: `--count` threads in one process.
+- `--hybrid`: processes that each run several threads. `--count` is the total, `--forks` defaults to
+  `min(processors, count)` and `--threads` to `count / forks` rounded **down** (integer division), so the number of
+  instances actually started is `forks * threads`, which can be less than `--count`
+  (for example `--count 10 --forks 4` starts 8 instances).
+  `job_id` is `fork index * threads + thread index`, unique and `0`-based. With `--restart` a restarted thread takes
+  the next free slot, so after a crash its `job_id` is not guaranteed to be the one it replaced.
 
 ### Standalone script example
 
@@ -142,25 +209,35 @@ end
 #!/usr/bin/env bundle exec async-runner run -f
 # frozen_string_literal: true
 
-run do 
+run do
   # your code goes here...
 end
 ```
 
 ```bash
 > chmod +x ./script.rb
-> ./script.rb 
+> ./script.rb
 ```
+
+See also `examples/batches.rb`.
 
 ## Development
 
-After checking out the repo, run `bin/setup` to install dependencies. You can also run `bin/console` for an interactive prompt that will allow you to experiment.
+After checking out the repo, run `bin/setup` to install dependencies. You can also run `bin/console` for an
+interactive prompt.
 
-To install this gem onto your local machine, run `bundle exec rake install`. To release a new version, update the version number in `version.rb`, and then run `bundle exec rake release`, which will create a git tag for the version, push git commits and the created tag, and push the `.gem` file to [rubygems.org](https://rubygems.org).
+Run the tests with `bundle exec sus` (or `bundle exec rake test`; `rake` runs the tests by default).
+
+`bundle exec rake install` installs the gem onto your local machine and `bundle exec rake build` builds it into `pkg/`.
+To release a new version, update the version in `lib/async/runner/version.rb` and `CHANGELOG.md`, then run
+`bundle exec rake release`, which creates a git tag for the version, pushes commits and the tag, and pushes the
+`.gem` file to [rubygems.org](https://rubygems.org).
 
 ## Contributing
 
-Bug reports and pull requests are welcome on GitHub at https://github.com/webgago/async-runner. This project is intended to be a safe, welcoming space for collaboration, and contributors are expected to adhere to the [code of conduct](https://github.com/[USERNAME]/async-runner/blob/master/CODE_OF_CONDUCT.md).
+Bug reports and pull requests are welcome on GitHub at https://github.com/webgago/async-runner. This project is
+intended to be a safe, welcoming space for collaboration, and contributors are expected to adhere to the
+[code of conduct](https://github.com/webgago/async-runner/blob/main/CODE_OF_CONDUCT.md).
 
 ## License
 
@@ -168,4 +245,5 @@ The gem is available as open source under the terms of the [MIT License](https:/
 
 ## Code of Conduct
 
-Everyone interacting in the Async::Runner project's codebases, issue trackers, chat rooms and mailing lists is expected to follow the [code of conduct](https://github.com/[USERNAME]/async-runner/blob/master/CODE_OF_CONDUCT.md).
+Everyone interacting in the Async::Runner project's codebases, issue trackers, chat rooms and mailing lists is
+expected to follow the [code of conduct](https://github.com/webgago/async-runner/blob/main/CODE_OF_CONDUCT.md).
