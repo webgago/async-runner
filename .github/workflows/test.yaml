@@ -1,0 +1,42 @@
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.os }} / ruby ${{ matrix.ruby }}
+    runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.experimental }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        ruby: ["3.3", "3.4"]
+        experimental: [false]
+        include:
+          - os: ubuntu-latest
+            ruby: head
+            experimental: true
+          - os: macos-latest
+            ruby: head
+            experimental: true
+
+    steps:
+      - uses: actions/checkout@v7
+
+      # gems.locked records "BUNDLED WITH 2.3.7"; setup-ruby would install that old Bundler by default,
+      # so use the Bundler shipped with each Ruby instead.
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: ${{ matrix.ruby }}
+          bundler: default
+          bundler-cache: true
+
+      - name: Run tests
+        run: bundle exec sus
