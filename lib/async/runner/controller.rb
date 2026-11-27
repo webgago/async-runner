@@ -3,13 +3,24 @@ require 'async/container/controller'
 module Async
 	module Runner
 		class Controller < Async::Container::Controller
+			# Runs the job until it finishes or is stopped.
+			# @returns [Boolean] false if any instance failed (crashed with an unhandled exception), true otherwise.
 			def self.run(command)
-				new(command).run
+				controller = new(command)
+				controller.run
+				!controller.failed?
 			end
 
 			def initialize(command)
 				@command = command
+				@failed = false
 				super()
+			end
+
+			# Whether any instance failed (crashed with an unhandled exception) and was not restarted.
+			# Graceful shutdown (SIGINT/SIGTERM) is not a failure.
+			def failed?
+				@failed
 			end
 
 			def create_container
@@ -83,9 +94,20 @@ module Async
 			# Teardown used to run right after `container.wait` inside #setup, but newer async-container
 			# calls #setup from #start/#restart and must not block there, so run it when the container stops.
 			def stop(*)
+				record_failures
 				super
 				@job&.teardown
 				@job = nil
+			end
+
+			# With `--restart` crashed instances are retried, so they are not reported as a failed run.
+			def record_failures
+				return unless @container && !@command.options[:restart]
+
+				if @container.statistics.failed?
+					Console.error(self, "#{@container.statistics.failures} instance(s) failed")
+					@failed = true
+				end
 			end
 
 			def run_instance(instance, id)

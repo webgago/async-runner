@@ -250,6 +250,109 @@ describe Async::Runner::Controller do
     end
   end
 
+  with 'exit status' do
+    def exit_status_for(mode, *extra)
+      file = Tempfile.new("crashes")
+      with_exe("-n", "1", "--#{mode}", *extra, "-f", File.expand_path(".crashing.rb", __dir__), env: {"CRASH_FILE" => file.path, "CONSOLE_LEVEL" => "error"}) do |exe|
+        status = exe.wait(15)
+        [exe.output, status]
+      end
+    ensure
+      file&.unlink
+    end
+
+    it "exits non-zero and logs the failure when a forked instance crashes" do
+      output, status = exit_status_for("forked")
+      expect(status.success?).to be == false
+      expect(status.exitstatus).to be == 1
+      expect(output).to be =~ /Crash on purpose/
+    end
+
+    it "exits non-zero and logs the failure when a threaded instance crashes" do
+      output, status = exit_status_for("threaded")
+      expect(status.success?).to be == false
+      expect(status.exitstatus).to be == 1
+      expect(output).to be =~ /Crash on purpose/
+    end
+
+    it "exits non-zero when a forked instance crashes after startup" do
+      with_exe("-n", "2", "--forked", "-f", File.expand_path(".late_crash.rb", __dir__), env: {"CONSOLE_LEVEL" => "error"}) do |exe|
+        status = exe.wait(15)
+        expect(status.exitstatus).to be == 1
+        expect(exe.output).to be =~ /Late crash on purpose/
+      end
+    end
+
+    it "exits non-zero when a threaded instance crashes after startup" do
+      with_exe("-n", "2", "--threaded", "-f", File.expand_path(".late_crash.rb", __dir__), env: {"CONSOLE_LEVEL" => "error"}) do |exe|
+        status = exe.wait(15)
+        expect(status.exitstatus).to be == 1
+        expect(exe.output).to be =~ /Late crash on purpose/
+      end
+    end
+
+    it "exits non-zero when the script has no rescue_from handler for the failure" do
+      with_exe("-n", "2", "--threaded", "-f", File.expand_path(".unhandled.rb", __dir__)) do |exe|
+        expect(exe.wait(15).success?).to be == false
+      end
+    end
+
+    it "keeps retrying crashes with --restart and still exits zero on SIGINT" do
+      file = Tempfile.new("crashes")
+      with_exe("-n", "1", "--forked", "--restart", "-f", File.expand_path(".crashing.rb", __dir__), env: {"CRASH_FILE" => file.path}) do |exe|
+        wait_until(15, "at least 3 starts") {read_lines(file.path).size >= 3}
+        exe.signal(:INT)
+        expect(exe.wait(10).exitstatus).to be == 0
+      end
+    ensure
+      file&.unlink
+    end
+
+    it "exits zero for a clean run" do
+      with_exe("-n", "2", "--threaded", "-f", File.expand_path(".clean.rb", __dir__)) do |exe|
+        expect(exe.wait(15).exitstatus).to be == 0
+      end
+    end
+
+    it "exits zero when failures are handled by rescue_from" do
+      with_exe("-n", "2", "--forked", "-f", File.expand_path(".batches.rb", __dir__)) do |exe|
+        expect(exe.wait(15).exitstatus).to be == 0
+      end
+    end
+
+    # The runner is spawned directly (not through with_exe) so that its output can be read while it runs.
+    def graceful_exit_status(mode, signal)
+      read, write = IO.pipe
+      pid = Process.spawn("exe/async-runner", "run", "-n", "1", "--#{mode}", "-f", File.expand_path(".no_handlers.rb", __dir__), out: write, pgroup: true)
+      write.close
+      ::Timeout.timeout(10) {expect(read.read(1)).to be == "."}
+      Process.kill(signal, pid)
+      ::Timeout.timeout(10) {Process.wait2(pid).last}
+    ensure
+      begin
+        Process.kill(:KILL, -pid) if pid
+      rescue Errno::ESRCH, Errno::EPERM
+      end
+      read&.close
+    end
+
+    it "exits zero after a graceful SIGINT (forked)" do
+      expect(graceful_exit_status("forked", :INT).exitstatus).to be == 0
+    end
+
+    it "exits zero after a graceful SIGINT (threaded)" do
+      expect(graceful_exit_status("threaded", :INT).exitstatus).to be == 0
+    end
+
+    it "exits zero after a graceful SIGTERM (forked)" do
+      expect(graceful_exit_status("forked", :TERM).exitstatus).to be == 0
+    end
+
+    it "exits zero after a graceful SIGTERM (threaded)" do
+      expect(graceful_exit_status("threaded", :TERM).exitstatus).to be == 0
+    end
+  end
+
   with 'signals' do
     let(:pipe) {IO.pipe}
     let(:input) {pipe.first}

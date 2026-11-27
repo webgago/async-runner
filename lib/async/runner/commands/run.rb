@@ -35,7 +35,8 @@ module Async
         # Prepare the environment and invoke the sub-command.
         def call
           return print_usage unless file?
-          Async::Runner::Controller.run(self)
+          # Exit non-zero if any instance failed (see Controller.run).
+          exit(1) unless Async::Runner::Controller.run(self)
         end
 
         def file?
