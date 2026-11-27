@@ -50,6 +50,68 @@ describe Async::Runner::Controller do
     end
   end
 
+  with 'job_id' do
+    def collect_job_ids(argv, expected)
+      require "tempfile"
+      file = Tempfile.new("job_ids")
+      ENV["JOB_IDS_FILE"] = file.path
+      command = Async::Runner::Commands::Run[*argv, "-f", File.expand_path(".job_ids.rb", __dir__)]
+      controller = subject.new(command)
+      controller.start
+
+      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 10
+      ids = []
+      while Process.clock_gettime(Process::CLOCK_MONOTONIC) < deadline
+        ids = File.read(file.path).split("\n")
+        break if ids.size >= expected
+        sleep 0.05
+      end
+      controller.stop
+      ids
+    ensure
+      ENV.delete("JOB_IDS_FILE")
+      file&.unlink
+    end
+
+    it "gives each threaded instance a distinct job_id" do
+      ids = collect_job_ids(["-n", "3", "--threaded"], 3)
+      expect(ids.sort).to be == %w[0 1 2]
+    end
+
+    it "gives each forked instance a distinct job_id" do
+      ids = collect_job_ids(["-n", "3", "--forked"], 3)
+      expect(ids.sort).to be == %w[0 1 2]
+    end
+
+    it "gives each hybrid instance a distinct job_id" do
+      ids = collect_job_ids(["-n", "4", "--hybrid", "--forks", "2", "--threads", "2"], 4)
+      expect(ids.sort).to be == %w[0 1 2 3]
+    end
+  end
+
+  with 'unhandled exceptions' do
+    it "does not hide crashes in the run block" do
+      command = Async::Runner::Commands::Run["-n", "1", "--threaded", "-f", File.expand_path(".unhandled.rb", __dir__)]
+      controller = subject.new(command)
+      controller.start
+      controller.container.wait
+      expect(controller.container.statistics.failures).to be == 1
+      controller.stop
+    end
+
+    it "shuts down cleanly on SIGINT when the script has no Interrupt handler" do
+      read, write = IO.pipe
+      pid = Process.spawn("exe/async-runner", "run", "--count", "1", "--forked", "--file", File.expand_path(".no_handlers.rb", __dir__), out: write)
+      write.close
+      expect(read.read(1)).to be == '.'
+      Process.kill(:INT, pid)
+      _, status = Process.wait2(pid)
+      expect(status.success?).to be == true
+    ensure
+      read&.close
+    end
+  end
+
   with 'signals' do
     let(:pipe) {IO.pipe}
     let(:input) {pipe.first}
