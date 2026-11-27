@@ -12,12 +12,19 @@ describe Async::Runner::Controller do
     it "can start up a container" do
       expect(controller).to receive(:setup)
 
-      controller.start
+      # The (in-process) threaded instance runs .dots.rb, whose Interrupt handler writes to $stdout on stop.
+      original_stdout = $stdout
+      $stdout = StringIO.new
+      begin
+        controller.start
 
-      expect(controller).to be(:running?)
-      expect(controller.container).not.to be_nil
+        expect(controller).to be(:running?)
+        expect(controller.container).not.to be_nil
 
-      controller.stop
+        controller.stop
+      ensure
+        $stdout = original_stdout
+      end
 
       expect(controller).not.to be(:running?)
       expect(controller.container).to be_nil
