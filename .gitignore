@@ -8,3 +8,4 @@
 /tmp/
 .covered.db
 *.gem
+/.worktrees/
