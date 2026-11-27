@@ -10,9 +10,6 @@ rescue_from Async::Container::Terminate do
   $stdout.write("T")
 end
 
-limit(1)
-progress(total: 100)
-
 run do |job|
   sleep 1
 
