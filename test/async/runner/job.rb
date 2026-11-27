@@ -225,7 +225,7 @@ describe Async::Runner::Job do
 				run { $job_test_ids << [job_id, shared.dup] }
 			RUBY
 			$job_test_ids = []
-			parent.setup
+			parent.run_setup
 			a = parent.for_instance(0)
 			b = parent.for_instance(1)
 			expect(a.job_id).to be == 0
@@ -309,10 +309,10 @@ describe Async::Runner::Job do
 				run { $job_test_calls << [:run, job_id] }
 			RUBY
 			$job_test_calls = []
-			parent.setup
+			parent.run_setup
 			instances = [parent.for_instance(0), parent.for_instance(1)]
 			Sync {instances.each(&:execute)}
-			parent.teardown
+			parent.run_teardown
 			expect($job_test_calls.map(&:first)).to be == [:setup, :run, :run, :teardown]
 			setup_call, teardown_call = $job_test_calls.values_at(0, 3)
 			expect(setup_call[1]).to be_equal(parent)
@@ -322,8 +322,8 @@ describe Async::Runner::Job do
 
 		it "do nothing when not defined" do
 			job = build("", count: 1)
-			job.setup
-			job.teardown
+			job.run_setup
+			job.run_teardown
 		end
 	end
 
@@ -372,7 +372,7 @@ describe Async::Runner::Job do
 
 		it "is visible to the script" do
 			job = build("setup { $job_test_count = instances_count }", count: 5)
-			job.setup
+			job.run_setup
 			expect($job_test_count).to be == 5
 		end
 	end

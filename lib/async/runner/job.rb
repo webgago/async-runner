@@ -13,7 +13,7 @@ module Async
 			# Default maximum number of concurrent `async` tasks per job (same as the CLI's `--jobs` default).
 			DEFAULT_JOBS = 1000
 
-			attr_reader :block, :options
+			attr_reader :options
 			attr_accessor :job_id
 
 			# @parameter file [String] path to the job script.
@@ -91,20 +91,24 @@ module Async
 				end
 			end
 
+			# Register the block to run once, before the instances start (DSL).
 			def setup(&block)
-				if block_given?
-					@setup_block = block
-				else
-					@setup_block&.call job
-				end
+				@setup_block = block
 			end
 
+			# Register the block to run once, after the instances have stopped (DSL).
 			def teardown(&block)
-				if block_given?
-					@teardown_block = block
-				else
-					@teardown_block&.call job
-				end
+				@teardown_block = block
+			end
+
+			# Invoke the registered setup block (if any).
+			def run_setup
+				@setup_block&.call self
+			end
+
+			# Invoke the registered teardown block (if any).
+			def run_teardown
+				@teardown_block&.call self
 			end
 
 			def self.to_s
@@ -112,7 +116,7 @@ module Async
 			end
 
 			def rescue_from(klass, &block)
-				(@rescue_handlers ||= []) << [klass, block]
+				@rescue_handlers << [klass, block]
 			end
 
 			# Run every matching `rescue_from` handler. Re-raises the exception if none matched.

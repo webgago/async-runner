@@ -60,7 +60,7 @@ module Async
 				# Parent-level job: runs setup/teardown once. Every instance gets its own copy
 				# (see Job#for_instance), so instances never share a job_id.
 				@job = create_job
-				@job.setup
+				@job.run_setup
 
 				options = {name: @command.file, **@command.container_options}
 
@@ -96,7 +96,7 @@ module Async
 			def stop(*)
 				record_failures
 				super
-				@job&.teardown
+				@job&.run_teardown
 				@job = nil
 			end
 
