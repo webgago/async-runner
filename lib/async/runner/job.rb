@@ -1,10 +1,14 @@
+require 'console'
 require 'async/barrier'
 require 'async/semaphore'
 
 module Async
 	module Runner
 		class Job
-			include Console
+			# Instance-level logger exposed to job scripts (`include Console` no longer provides it in console >= 1.2x).
+			def logger
+				Console.logger
+			end
 
 			attr_reader :block, :options
 			attr_accessor :job_id
