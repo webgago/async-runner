@@ -38,8 +38,6 @@ module Async
             @command.call
           end
         end
-
-        private
       end
     end
   end

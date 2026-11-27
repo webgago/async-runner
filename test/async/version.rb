@@ -1,3 +1,8 @@
+# frozen_string_literal: true
+
+# Released under the MIT License.
+# Copyright, 2022, by Anton Sozontov.
+
 require 'async/runner'
 
 describe Async::Runner::VERSION do
