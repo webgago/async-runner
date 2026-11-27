@@ -12,7 +12,7 @@ module Async
   module Runner
     module Commands
       class Run < Samovar::Command
-        MAX_FIBERS = 1000
+        MAX_FIBERS = Job::DEFAULT_JOBS
 
         # The command line options.
         # @attribute [Samovar::Options]
@@ -61,9 +61,9 @@ module Async
 
         def container_options
           if @options[:container] == :hybrid
-            options.slice(:count, :forks, :threads, :name, :restart, :key)
+            options.slice(:count, :forks, :threads, :restart)
           else
-            options.slice(:count, :name, :restart, :key)
+            options.slice(:count, :restart)
           end
         end
 
