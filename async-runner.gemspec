@@ -15,10 +15,10 @@ Gem::Specification.new do |spec|
   spec.files = Dir.glob('{lib,exe}/**/*', File::FNM_DOTMATCH, base: __dir__)
   spec.bindir        = "exe"
   spec.executables   = ['async-runner']
-  spec.required_ruby_version = ">= 3.1"
+  spec.required_ruby_version = ">= 3.3"
 
-  spec.add_dependency "async"
-  spec.add_dependency "async-container"
+  spec.add_dependency "async", "~> 2.46"
+  spec.add_dependency "async-container", "~> 0.38"
   spec.add_dependency "samovar", "~> 2.1"
 
   spec.add_development_dependency "bundler"
