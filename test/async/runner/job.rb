@@ -41,6 +41,21 @@ describe Async::Runner::Job do
 		end
 	end
 
+	with "a script with non-ASCII characters" do
+		it "loads as UTF-8 regardless of the default external encoding" do
+			path = script("$job_test_text = 'caf\u00e9 \u{1F680}'\n")
+			previous = Encoding.default_external
+			begin
+				Warning[:deprecated] = false
+				Encoding.default_external = Encoding::US_ASCII
+				Async::Runner::Job.new(path, count: 1)
+			ensure
+				Encoding.default_external = previous
+			end
+			expect($job_test_text).to be == "caf\u00e9 \u{1F680}"
+		end
+	end
+
 	with "option defaults" do
 		it "does not require :jobs" do
 			$job_test_ran = 0

@@ -24,7 +24,8 @@ module Async
 				@rescue_handlers = []
 				@blocks = []
 				build_concurrency
-				instance_eval File.read(path), path
+				# Ruby source is UTF-8 by default, independent of the locale (LANG=C would otherwise break emoji in scripts).
+				instance_eval File.read(path, mode: "r:BOM|UTF-8"), path
 			end
 
 			# Create the per-instance job used by one container instance.
