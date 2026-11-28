@@ -29,11 +29,62 @@ module Async
       end
 
       def create_container
-        @command.container_class.new
+        container = @command.container_class.new
+        # Forked and hybrid instances are separate processes that would outlive a controller killed without cleanup.
+        container.extend(Lifeline) if container.is_a?(Async::Container::Forked)
+        container
       end
 
       def create_job
         @command.job_class.new(@command.file, **@command.options)
+      end
+
+      # Mixed into a forked (or hybrid) container: ties the life of the instance processes to the controller's.
+      #
+      # If the controller dies without cleaning up (SIGKILL, a crash, a broken stdout/stderr, ...) its instances
+      # would be re-parented to PID 1 and keep running unsupervised. To notice this every instance holds the
+      # read end of a pipe whose only write end is held by the controller; when the controller exits the kernel
+      # closes it and the read returns EOF. The instance then stops exactly as if it had been sent SIGTERM (so
+      # `rescue_from` handlers and `ensure` blocks run and in-flight tasks get time to finish), and, as the
+      # controller itself would do, is killed if it has not exited after the graceful timeout.
+      #
+      # This costs a blocked thread and no polling. (async-container's own notification pipe cannot be used for
+      # this: it only carries messages from the instance to the controller, and an instance can not see that the
+      # read end was closed without writing to it.)
+      module Lifeline
+        GRACEFUL_TIMEOUT = Async::Container::DEFAULT_GRACEFUL_TIMEOUT
+
+        def spawn(*arguments, **options, &block)
+          reader, writer = (@lifeline ||= IO.pipe)
+
+          super(*arguments, **options) do |instance|
+            writer.close
+            Lifeline.watch(reader)
+            block.call(instance)
+          end
+        end
+
+        # Close the controller's end once the instances have stopped.
+        def stop(*)
+          super
+        ensure
+          if @lifeline
+            @lifeline.each {|io| io.close unless io.closed?}
+            @lifeline = nil
+          end
+        end
+
+        # Runs in the instance process: start a thread that waits for the controller to go away.
+        def self.watch(reader)
+          Thread.new do
+            reader.read # Nothing is ever written, so this only returns at EOF: the controller is gone.
+            Process.kill(:TERM, Process.pid)
+            sleep(GRACEFUL_TIMEOUT)
+            Process.kill(:KILL, Process.pid)
+          rescue IOError, SystemCallError
+            # Closed while shutting down.
+          end.tap {|thread| thread.report_on_exception = false}
+        end
       end
 
       # Mixed into a Hybrid container instance: remembers which fork each spawned child is, so that
@@ -98,9 +149,29 @@ module Async
 
       # Teardown used to run right after `container.wait` inside #setup, but newer async-container
       # calls #setup from #start/#restart and must not block there, so run it when the container stops.
-      def stop(*)
+      #
+      # `Controller#run` calls this from an `ensure` (with `graceful = false`) when the controller dies of an
+      # unexpected error. Two things are different here compared to async-container:
+      # - the instances get the graceful shutdown (as for SIGTERM) instead of an immediate SIGKILL, so their
+      #   cleanup runs;
+      # - a failure to *log* (stdout/stderr closed, e.g. `async-runner ... | head`) is not allowed to abort
+      #   the stop, which logs before it touches the instances and used to leave them running.
+      def stop(graceful = @graceful_stop)
+        graceful = true if graceful == false && unexpected_error?($!)
+
         record_failures
-        super
+        begin
+          super(graceful)
+        rescue Errno::EPIPE, IOError
+          # The logger could not write. Retry without logging; the container did not get to stop anything.
+          level = Console.logger.level
+          begin
+            Console.logger.off!
+            super(graceful)
+          ensure
+            Console.logger.level = level
+          end
+        end
         @job&.run_teardown
         @job = nil
       end
@@ -110,9 +181,15 @@ module Async
         return unless @container && !@command.options[:restart]
 
         if @container.statistics.failed?
-          Console.error(self, "#{@container.statistics.failures} instance(s) failed")
           @failed = true
+          Console.error(self, "#{@container.statistics.failures} instance(s) failed")
         end
+      end
+
+      # Whether the error that is propagating out of the run loop (if any) is something other than the
+      # signals async-container turns into a deliberate stop.
+      private def unexpected_error?(error)
+        error && !error.is_a?(Interrupt) && !error.is_a?(Async::Container::Terminate) && !error.is_a?(Async::Container::Restart)
       end
 
       def run_instance(instance, id)

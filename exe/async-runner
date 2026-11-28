@@ -29,6 +29,11 @@ begin
 rescue Interrupt
   # Ignore.
 rescue => error
-  Console.logger.error(Async::Runner::Commands::Top) {error}
-  exit! 1
+  begin
+    Console.logger.error(Async::Runner::Commands::Top) {error}
+  rescue SystemCallError, IOError
+    # stdout/stderr may be gone (e.g. `async-runner ... | head`); there is nobody to tell.
+  end
+  # Not exit!: the controller has already stopped its instances in `ensure` blocks, which must not be skipped.
+  exit 1
 end
