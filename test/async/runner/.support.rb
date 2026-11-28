@@ -32,18 +32,32 @@ module Async
         attr_reader :pid, :status
 
         def initialize(arguments, env)
-          reader, writer = IO.pipe
+          @reader, writer = IO.pipe
+          reader = @reader
           environment = {"LANG" => "en_US.UTF-8", "LC_ALL" => "en_US.UTF-8", "CONSOLE_LEVEL" => "fatal"}.merge(env)
           # Own process group, so that a stuck run can be killed together with its forked children.
           @pid = Process.spawn(environment, RbConfig.ruby, "-E", "UTF-8:UTF-8", EXE, "run", *arguments, out: writer, err: [:child, :out], pgroup: true)
           writer.close
           @output = +""
-          @collector = Thread.new {@output << reader.read.to_s.force_encoding(Encoding::UTF_8); reader.close}
+          @collector = Thread.new do
+            @output << reader.read.to_s.force_encoding(Encoding::UTF_8)
+          rescue IOError
+            # #close_output
+          ensure
+            reader.close unless reader.closed?
+          end
           @status = nil
         end
 
         def output
           @output.dup
+        end
+
+        # Close the read end of the output pipe, like `async-runner ... | head -1` does once head has exited:
+        # the next write by the process fails with EPIPE.
+        def close_output
+          @reader.close unless @reader.closed?
+          @collector.join(5)
         end
 
         def signal(name)
@@ -82,6 +96,24 @@ module Async
             end
           end
           @collector.join(5)
+        end
+      end
+
+      # Whether a process with this id exists.
+      def process_alive?(pid)
+        Process.kill(0, pid)
+        true
+      rescue Errno::ESRCH
+        false
+      end
+
+      # Last-resort cleanup of processes a test started (e.g. instances orphaned by a failing test).
+      def kill_processes(pids)
+        pids.each do |pid|
+          begin
+            Process.kill(:KILL, pid)
+          rescue Errno::ESRCH, Errno::EPERM
+          end
         end
       end
 
