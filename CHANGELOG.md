@@ -27,6 +27,13 @@ This release contains behavior changes that may affect existing scripts and call
 
 ### Fixed
 
+- Forked and hybrid instances no longer keep running unsupervised (re-parented to PID 1) when the controller dies
+  without cleanup (`SIGKILL`, crash, ...). They detect the loss of the controller and shut down gracefully like on
+  `SIGTERM`; an instance still alive after 10 seconds is killed.
+- A broken `stdout`/`stderr` (for example `async-runner run ... | head -1`) no longer leaves instances running: the
+  controller's stop is no longer aborted by the failing logger, and after an unexpected controller error instances
+  are stopped gracefully (not killed outright) before the process exits with status 1 (`exe/async-runner` no longer
+  uses `exit!`).
 - Exceptions raised inside `async` and `each_task` blocks are now routed through `rescue_from` handlers.
 - Unhandled exceptions are re-raised instead of being swallowed, so a crashing instance is visible as a failure.
 - `each_task(..., progress: true)` now always advances the progress indicator, also when a task raised (via `ensure`).

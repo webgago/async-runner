@@ -191,6 +191,13 @@ If `-f` is missing or the file is not readable, the usage is printed and the exi
 
 - `SIGINT`, `SIGTERM`: graceful stop. Instances are stopped, then `teardown` runs in the parent.
 - `SIGHUP`: restarts the child instances. `teardown` is not run on a restart, but `setup` is run again.
+- Controller killed abruptly (`SIGKILL`, a crash, ...): forked and hybrid instances notice that the controller is
+  gone and stop themselves the same way as on `SIGTERM` (`rescue_from` handlers and `ensure` blocks run, in-flight
+  tasks get time to finish); an instance that has not exited after 10 seconds is killed. Without this they would be
+  re-parented to PID 1 and keep running unsupervised. `teardown` is not run, as that runs in the controller.
+  Threaded instances live in the controller process and die with it.
+- If the controller dies of an unexpected error (including a broken `stdout`/`stderr`, as with
+  `async-runner run ... | head`) it stops its instances gracefully before exiting with status 1.
 
 ### Container models
 
