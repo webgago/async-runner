@@ -15,6 +15,8 @@ This release contains behavior changes that may affect existing scripts and call
 - **Exit code:** the process now exits with status 1 (and logs the number of failed instances) when an instance
   crashes with an unhandled exception and `--restart` is not given. Graceful stop (SIGINT/SIGTERM) and exceptions
   handled by `rescue_from` still exit 0.
+- **Exit code:** `run` with a missing `-f`, `-f` without a value, or a file that does not exist or is not readable
+  now prints the usage and exits with status 1 (it used to exit 0). `--help` and `--version` still exit 0.
 - **SIGTERM** now stops the run gracefully like SIGINT (behavior inherited from `async-container` 0.38).
 - Each container instance now works on its own copy of the job (own `job_id`, concurrency limit and barrier).
   State captured by the script (for example values prepared in `setup`) is still shared with the copies.

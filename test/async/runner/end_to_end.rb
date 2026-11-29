@@ -4,6 +4,8 @@
 # Copyright, 2022, by Anton Sozontov.
 
 require "async/runner"
+require "tempfile"
+require "tmpdir"
 require_relative ".support"
 
 # Runs a reduced, deterministic copy of examples/batches.rb through the real executable.
@@ -64,9 +66,42 @@ describe "async-runner executable" do
     expect_batches_output(output, 1)
   end
 
-  it "prints usage and exits successfully without a file" do
-    output, status = run_exe
-    expect(status.success?).to be == true
-    expect(output).to be =~ /\[-f\/--file <file>\]/
+  with "a missing or unreadable file" do
+    def expect_usage_and_failure(*arguments)
+      output, status = run_exe(*arguments)
+      expect(status.exitstatus).to be == 1
+      expect(output).to be =~ /\[-f\/--file <file>\]/
+    end
+
+    it "prints usage and exits with status 1 without a file" do
+      expect_usage_and_failure
+    end
+
+    it "prints usage and exits with status 1 when -f has no value" do
+      expect_usage_and_failure("-f")
+    end
+
+    it "prints usage and exits with status 1 for a file that does not exist" do
+      expect_usage_and_failure("-f", File.join(Dir.tmpdir, "async-runner-missing-#{Process.pid}.rb"))
+    end
+
+    it "prints usage and exits with status 1 for an unreadable file" do
+      Tempfile.create(["unreadable", ".rb"]) do |file|
+        file.close
+        File.chmod(0o000, file.path)
+        # Running as root: permissions are not enforced, so there is nothing to test.
+        expect_usage_and_failure("-f", file.path) unless File.readable?(file.path)
+      end
+    end
+  end
+
+  with "--help" do
+    it "prints usage and exits successfully" do
+      ["-h", "--help"].each do |flag|
+        output, status = run_exe(flag)
+        expect(status.success?).to be == true
+        expect(output).to be =~ /\[-f\/--file <file>\]/
+      end
+    end
   end
 end

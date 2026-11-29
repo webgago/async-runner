@@ -32,10 +32,19 @@ module Async
           option '-f/--file <file>', "File to run in containers"
         end
 
-        # Prepare the environment and invoke the sub-command.
+        # Run the script in containers. Exits with status 1 (after printing the usage) if there is no readable file,
+        # and with status 1 if any instance failed (see Controller.run). `--help` and `--version` print the usage
+        # and succeed.
         def call
-          return print_usage unless file?
-          # Exit non-zero if any instance failed (see Controller.run).
+          if @options[:help] || @options[:version]
+            return print_usage
+          end
+
+          unless file?
+            print_usage
+            exit(1)
+          end
+
           exit(1) unless Async::Runner::Controller.run(self)
         end
 

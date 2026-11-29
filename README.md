@@ -182,10 +182,10 @@ How it works:
 | Code | When |
 | --- | --- |
 | 0 | Clean run, exceptions handled by `rescue_from`, graceful stop by SIGINT or SIGTERM. |
-| 1 | An instance crashed with an unhandled exception and `--restart` was not given (the number of failed instances is logged). |
+| 1 | An instance crashed with an unhandled exception and `--restart` was not given (the number of failed instances is logged), or `-f` is missing or not a readable file (the usage is printed). |
 
 With `--restart`, crashed instances are restarted and are not reported as a failed run.
-If `-f` is missing or the file is not readable, the usage is printed and the exit code is 0.
+`--help`/`-h` and `--version` print their output and exit with 0.
 
 ### Signals
 

@@ -55,9 +55,9 @@ describe Async::Runner::Commands::Top do
   with "run" do
     let(:command) { subject.new ["run"] }
 
-    it 'prints usage' do
+    it 'prints usage and exits with status 1 without a file' do
       expect_stdout do
-        command.call
+        expect {command.call}.to raise_exception(SystemExit) {|error| expect(error.status).to be == 1}
       end.to be =~ %r(^run \[--verbose)
     end
   end

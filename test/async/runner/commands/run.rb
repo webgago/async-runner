@@ -185,18 +185,32 @@ describe Async::Runner::Commands::Run do
       expect(subject.parse(["--file", path]).file?).to be == true
     end
 
-    it 'prints usage and does not start a controller when no file is given' do
-      output = capture_stdout {subject.parse(["-f"]).call}
+    # Prints usage and exits with status 1, without starting a controller.
+    def expect_usage_and_failure(command)
+      output = capture_stdout do
+        expect {command.call}.to raise_exception(SystemExit) {|error| expect(error.status).to be == 1}
+      end
       expect(output).to be =~ %r(\[-f/--file <file>\])
     end
 
-    it 'prints usage for a file that does not exist' do
-      command = subject.parse(["-f", File.join(Dir.tmpdir, "async-runner-missing-#{Process.pid}.rb")])
-      expect(command.file?).to be == false
-      expect(capture_stdout {command.call}).to be =~ %r(\[-f/--file <file>\])
+    it 'prints usage and fails when no file is given' do
+      expect_usage_and_failure(subject.parse(["-f"]))
+      expect_usage_and_failure(subject.parse([]))
     end
 
-    it 'prints usage for an unreadable file' do
+    it 'prints usage and succeeds for --help and -h' do
+      ["-h", "--help"].each do |flag|
+        expect(capture_stdout {subject.parse([flag]).call}).to be =~ %r(\[-f/--file <file>\])
+      end
+    end
+
+    it 'prints usage and fails for a file that does not exist' do
+      command = subject.parse(["-f", File.join(Dir.tmpdir, "async-runner-missing-#{Process.pid}.rb")])
+      expect(command.file?).to be == false
+      expect_usage_and_failure(command)
+    end
+
+    it 'prints usage and fails for an unreadable file' do
       file = Tempfile.new(["unreadable", ".rb"])
       file.close
       File.chmod(0o000, file.path)
@@ -204,7 +218,7 @@ describe Async::Runner::Commands::Run do
       unless File.readable?(file.path)
         command = subject.parse(["-f", file.path])
         expect(command.file?).to be == false
-        expect(capture_stdout {command.call}).to be =~ %r(\[-f/--file <file>\])
+        expect_usage_and_failure(command)
       end
     ensure
       file&.unlink
