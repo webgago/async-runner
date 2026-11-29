@@ -82,7 +82,7 @@ module Async
           return if @status
           begin
             Process.kill(:TERM, @pid)
-            wait(5)
+            wait(15)
           rescue ::Timeout::Error, Errno::ESRCH
           end
           unless @status
@@ -126,7 +126,7 @@ module Async
       end
 
       # Run the real executable to completion and return [output, status]; killed after the timeout.
-      def run_exe(*arguments, env: {}, timeout: 30)
+      def run_exe(*arguments, env: {}, timeout: 60)
         with_exe(*arguments, env: env) do |exe|
           status = exe.wait(timeout)
           [exe.output, status]

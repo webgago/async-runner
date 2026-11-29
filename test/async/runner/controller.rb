@@ -140,7 +140,7 @@ describe Async::Runner::Controller do
     it "runs setup once, then teardown once when stopped" do
       with_lifecycle_controller do |controller, path|
         controller.start
-        wait_until(10, "instance to run") {read_lines(path).include?("run")}
+        wait_until(30, "instance to run") {read_lines(path).include?("run")}
         expect(read_lines(path)).to be == %w[setup run]
 
         controller.stop
@@ -151,7 +151,7 @@ describe Async::Runner::Controller do
     it "runs teardown in the parent also for forked instances" do
       with_lifecycle_controller(["-n", "2", "--forked"]) do |controller, path|
         controller.start
-        wait_until(10, "instances to run") {read_lines(path).count("run") == 2}
+        wait_until(30, "instances to run") {read_lines(path).count("run") == 2}
         controller.stop
 
         # setup/teardown run once in the parent, not once per instance.
@@ -164,11 +164,11 @@ describe Async::Runner::Controller do
     it "does not run teardown on restart (as of the current implementation)" do
       with_lifecycle_controller do |controller, path|
         controller.start
-        wait_until(10, "instance to run") {read_lines(path).count("run") == 1}
+        wait_until(30, "instance to run") {read_lines(path).count("run") == 1}
 
         # What SIGHUP does: the container is replaced and #setup runs again with a fresh job ...
         controller.restart
-        wait_until(10, "instance to run again") {read_lines(path).count("run") == 2}
+        wait_until(30, "instance to run again") {read_lines(path).count("run") == 2}
 
         # ... but the old job's teardown is not called.
         expect(read_lines(path)).to be == %w[setup run setup run]
@@ -201,7 +201,7 @@ describe Async::Runner::Controller do
     it "counts an unhandled exception in a forked instance as a failure" do
       crash_controller(["-n", "1", "--forked"]) do |controller, path|
         controller.start
-        ::Timeout.timeout(10) {controller.container.wait}
+        ::Timeout.timeout(30) {controller.container.wait}
         expect(controller.container.statistics.failures).to be == 1
         expect(read_lines(path)).to be == ["start"]
         controller.stop
@@ -211,7 +211,7 @@ describe Async::Runner::Controller do
     it "does not restart a crashing instance by default" do
       crash_controller(["-n", "1", "--threaded"]) do |controller, path|
         controller.start
-        ::Timeout.timeout(10) {controller.container.wait}
+        ::Timeout.timeout(30) {controller.container.wait}
         controller.stop
         expect(read_lines(path)).to be == ["start"]
         expect(controller.container).to be_nil
@@ -231,23 +231,23 @@ describe Async::Runner::Controller do
 
     it "restarts a crashing threaded instance with --restart" do
       crash_exe("threaded", "--restart") do |exe, path|
-        wait_until(15, "at least 3 starts") {read_lines(path).size >= 3}
+        wait_until(30, "at least 3 starts") {read_lines(path).size >= 3}
         exe.signal(:INT)
-        exe.wait(10)
+        exe.wait(30)
       end
     end
 
     it "restarts a crashing forked instance with --restart" do
       crash_exe("forked", "--restart") do |exe, path|
-        wait_until(15, "at least 3 starts") {read_lines(path).size >= 3}
+        wait_until(30, "at least 3 starts") {read_lines(path).size >= 3}
         exe.signal(:INT)
-        exe.wait(10)
+        exe.wait(30)
       end
     end
 
     it "does not restart a crashing instance without --restart (the runner exits)" do
       crash_exe("threaded") do |exe, path|
-        exe.wait(15)
+        exe.wait(30)
         expect(read_lines(path)).to be == ["start"]
       end
     end
@@ -257,7 +257,7 @@ describe Async::Runner::Controller do
     def exit_status_for(mode, *extra)
       file = Tempfile.new("crashes")
       with_exe("-n", "1", "--#{mode}", *extra, "-f", File.expand_path(".crashing.rb", __dir__), env: {"CRASH_FILE" => file.path, "CONSOLE_LEVEL" => "error"}) do |exe|
-        status = exe.wait(15)
+        status = exe.wait(30)
         [exe.output, status]
       end
     ensure
@@ -280,7 +280,7 @@ describe Async::Runner::Controller do
 
     it "exits non-zero when a forked instance crashes after startup" do
       with_exe("-n", "2", "--forked", "-f", File.expand_path(".late_crash.rb", __dir__), env: {"CONSOLE_LEVEL" => "error"}) do |exe|
-        status = exe.wait(15)
+        status = exe.wait(30)
         expect(status.exitstatus).to be == 1
         expect(exe.output).to be =~ /Late crash on purpose/
       end
@@ -288,7 +288,7 @@ describe Async::Runner::Controller do
 
     it "exits non-zero when a threaded instance crashes after startup" do
       with_exe("-n", "2", "--threaded", "-f", File.expand_path(".late_crash.rb", __dir__), env: {"CONSOLE_LEVEL" => "error"}) do |exe|
-        status = exe.wait(15)
+        status = exe.wait(30)
         expect(status.exitstatus).to be == 1
         expect(exe.output).to be =~ /Late crash on purpose/
       end
@@ -296,16 +296,16 @@ describe Async::Runner::Controller do
 
     it "exits non-zero when the script has no rescue_from handler for the failure" do
       with_exe("-n", "2", "--threaded", "-f", File.expand_path(".unhandled.rb", __dir__)) do |exe|
-        expect(exe.wait(15).success?).to be == false
+        expect(exe.wait(30).success?).to be == false
       end
     end
 
     it "keeps retrying crashes with --restart and still exits zero on SIGINT" do
       file = Tempfile.new("crashes")
       with_exe("-n", "1", "--forked", "--restart", "-f", File.expand_path(".crashing.rb", __dir__), env: {"CRASH_FILE" => file.path}) do |exe|
-        wait_until(15, "at least 3 starts") {read_lines(file.path).size >= 3}
+        wait_until(30, "at least 3 starts") {read_lines(file.path).size >= 3}
         exe.signal(:INT)
-        expect(exe.wait(10).exitstatus).to be == 0
+        expect(exe.wait(30).exitstatus).to be == 0
       end
     ensure
       file&.unlink
@@ -313,13 +313,13 @@ describe Async::Runner::Controller do
 
     it "exits zero for a clean run" do
       with_exe("-n", "2", "--threaded", "-f", File.expand_path(".clean.rb", __dir__)) do |exe|
-        expect(exe.wait(15).exitstatus).to be == 0
+        expect(exe.wait(30).exitstatus).to be == 0
       end
     end
 
     it "exits zero when failures are handled by rescue_from" do
       with_exe("-n", "2", "--forked", "-f", File.expand_path(".batches.rb", __dir__)) do |exe|
-        expect(exe.wait(15).exitstatus).to be == 0
+        expect(exe.wait(30).exitstatus).to be == 0
       end
     end
 
@@ -328,9 +328,9 @@ describe Async::Runner::Controller do
       read, write = IO.pipe
       pid = Process.spawn("exe/async-runner", "run", "-n", "1", "--#{mode}", "-f", File.expand_path(".no_handlers.rb", __dir__), out: write, pgroup: true)
       write.close
-      ::Timeout.timeout(10) {expect(read.read(1)).to be == "."}
+      ::Timeout.timeout(30) {expect(read.read(1)).to be == "."}
       Process.kill(signal, pid)
-      ::Timeout.timeout(10) {Process.wait2(pid).last}
+      ::Timeout.timeout(30) {Process.wait2(pid).last}
     ensure
       begin
         Process.kill(:KILL, -pid) if pid

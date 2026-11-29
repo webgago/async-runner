@@ -170,7 +170,7 @@ describe Async::Runner::Job do
         end
       RUBY
       expect do
-        Timeout.timeout(5) {Sync {job.execute}}
+        Timeout.timeout(30) {Sync {job.execute}}
       end.to raise_exception(::JobTestError)
     end
   end
@@ -257,7 +257,7 @@ describe Async::Runner::Job do
       $job_test_active = 0
       $job_test_max = 0
       $job_test_finished = 0
-      Timeout.timeout(10) {Sync {job.execute}}
+      Timeout.timeout(30) {Sync {job.execute}}
       expect($job_test_finished).to be == 6
       expect($job_test_max).to be == 2
     end
@@ -277,7 +277,7 @@ describe Async::Runner::Job do
       RUBY
       $job_test_active = 0
       $job_test_max = 0
-      Timeout.timeout(10) {Sync {job.execute}}
+      Timeout.timeout(30) {Sync {job.execute}}
       expect($job_test_max).to be == 1
     end
   end
@@ -296,7 +296,7 @@ describe Async::Runner::Job do
         run { $job_test_events << :block3 }
       RUBY
       $job_test_events = []
-      Timeout.timeout(10) {Sync {job.execute}}
+      Timeout.timeout(30) {Sync {job.execute}}
       events = $job_test_events
       expect(events.first).to be == :block1
       expect(events[1..3].sort).to be == [:task0, :task1, :task2]

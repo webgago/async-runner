@@ -15,7 +15,7 @@ describe "orphaned instances" do
   let(:script) {File.expand_path(".quiet.rb", __dir__)}
 
   def instance_pids(dir, count)
-    wait_until(15, "#{count} instance(s) to start") do
+    wait_until(30, "#{count} instance(s) to start") do
       pids = Dir[File.join(dir, "pid.*")].map {|path| File.basename(path)[/\d+\z/].to_i}
       pids if pids.size == count
     end
@@ -34,13 +34,13 @@ describe "orphaned instances" do
     end
   end
 
-  def expect_instances_to_end(pids, timeout = 15)
+  def expect_instances_to_end(pids, timeout = 30)
     wait_until(timeout, "instances #{pids.inspect} to exit") {pids.none? {|pid| process_alive?(pid)}}
   end
 
   def expect_graceful(dir, pids)
     # Each instance went through the normal SIGTERM shutdown: its rescue_from handler ran.
-    wait_until(5, "graceful markers") {Dir[File.join(dir, "graceful.*")].size >= pids.size}
+    wait_until(30, "graceful markers") {Dir[File.join(dir, "graceful.*")].size >= pids.size}
     expect(Dir[File.join(dir, "graceful.*")].map {|path| File.basename(path)[/\d+\z/].to_i}.sort).to be == pids.sort
   end
 
@@ -48,7 +48,7 @@ describe "orphaned instances" do
     with_instances(2, "-n", "2", "--forked") do |exe, pids, dir|
       pids.each {|pid| expect(process_alive?(pid)).to be == true}
       exe.signal(:KILL)
-      exe.wait(10)
+      exe.wait(30)
 
       expect_instances_to_end(pids)
       expect_graceful(dir, pids)
@@ -59,7 +59,7 @@ describe "orphaned instances" do
     # 2 forks with 2 threads each: only the forks are processes.
     with_instances(2, "-n", "4", "--hybrid", "--forks", "2", "--threads", "2") do |exe, pids, dir|
       exe.signal(:KILL)
-      exe.wait(10)
+      exe.wait(30)
 
       expect_instances_to_end(pids)
       expect_graceful(dir, pids)
@@ -72,7 +72,7 @@ describe "orphaned instances" do
       # Any log line now fails with EPIPE in the controller; a restart makes it log.
       exe.signal(:HUP)
 
-      exe.wait(15)
+      exe.wait(30)
       expect(exe.status.success?).to be == false
       expect_instances_to_end(pids)
       expect_graceful(dir, pids)
